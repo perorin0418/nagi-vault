@@ -310,19 +310,28 @@ function confirmButton(label: string, confirmLabel: string, needsConfirm: () => 
 }
 
 function renderList(db: K.Kdbx) {
+  const search = h('input', { type: 'search', placeholder: '検索', value: state.search, 'aria-label': '検索' });
+  let results = renderListResults(db);
+  // 検索欄は作り直さず、結果の部分だけを差し替える。
+  // 入力欄を差し替えると、IME で変換中の文字が確定されてしまうため。
+  search.addEventListener('input', () => {
+    state.search = search.value;
+    const next = renderListResults(db);
+    results.replaceWith(next);
+    results = next;
+  });
+  return h('nav', { class: 'list' },
+    h('div', { class: 'list-tools' }, search, h('button', { onclick: addEntry, disabled: state.busy }, '＋ 新しい項目')),
+    results,
+  );
+}
+
+function renderListResults(db: K.Kdbx) {
   const q = state.search.trim().toLowerCase();
   const entries = K.listEntries(db)
     .filter((e) => !q || [K.fieldText(e, 'Title'), K.fieldText(e, 'UserName'), K.fieldText(e, 'URL')].some((s) => s.toLowerCase().includes(q)))
     .sort((a, b) => K.fieldText(a, 'Title').localeCompare(K.fieldText(b, 'Title'), 'ja'));
-  const search = h('input', { type: 'search', placeholder: '検索', value: state.search, 'aria-label': '検索' });
-  search.addEventListener('input', () => {
-    state.search = search.value;
-    const list = renderList(db);
-    root.querySelector('.list')!.replaceWith(list);
-    (list.querySelector('input[type=search]') as HTMLInputElement).focus();
-  });
-  return h('nav', { class: 'list' },
-    h('div', { class: 'list-tools' }, search, h('button', { onclick: addEntry, disabled: state.busy }, '＋ 新しい項目')),
+  return h('div', { class: 'list-results' },
     entries.length === 0 ? h('p', { class: 'muted small pad' }, q ? '一致する項目がありません。' : '項目はまだありません。') : null,
     h('ul', {}, entries.map((e) =>
       h('li', {},

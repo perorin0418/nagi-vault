@@ -20,7 +20,8 @@ NFPM="github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0"
 if [[ "$VERSION" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then RPM_VERSION="${BASH_REMATCH[1]}"; else RPM_VERSION="0.0.0"; fi
 for arch in amd64 arm64; do
   sed -e "s/@VERSION@/${RPM_VERSION}/" -e "s/@ARCH@/${arch}/" -e "s/@GOARCH@/${arch}/" packaging/nfpm.yaml > "dist/nfpm-${arch}.yaml"
-  go run "$NFPM" package --config "dist/nfpm-${arch}.yaml" --packager rpm --target dist/
+  # nfpm は nagi-bastion より新しい Go を求めることがあるので、必要な版の Go を自動で取ってくる（GOTOOLCHAIN=auto）
+  GOTOOLCHAIN=auto go run "$NFPM" package --config "dist/nfpm-${arch}.yaml" --packager rpm --target dist/
   rm "dist/nfpm-${arch}.yaml"
 done
 

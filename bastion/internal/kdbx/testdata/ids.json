@@ -1,0 +1,17 @@
+{
+  "argon2id-aes.kdbx": {
+    "id": "b07dUZ2_Wrz-4wA0B_fRzA"
+  },
+  "argon2id-chacha20.kdbx": {
+    "id": "agR7N1VxQ7ePxq-RSVnhzw"
+  },
+  "argon2d-aes.kdbx": {
+    "id": "rUpg_JdBCMsseajTAzcpuA"
+  },
+  "aeskdf-chacha20.kdbx": {
+    "id": "8k9MERGpO5n2PAbzra9Ijg"
+  },
+  "nagi-vault-default.kdbx": {
+    "id": "Nx-oYY8tfwedsKNLnDNu4w"
+  }
+}

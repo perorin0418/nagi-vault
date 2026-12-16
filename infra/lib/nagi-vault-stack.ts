@@ -21,6 +21,9 @@ import type { Construct } from 'constructs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
+/** nagi-bastion がログインの戻り先として待ち受ける URL（bastion/src/login.ts と合わせる） */
+export const BASTION_CALLBACK_URL = 'http://localhost:7661/callback';
+
 export interface NagiVaultStackProps extends StackProps {
   /** 環境名（dev など） */
   readonly envName: string;
@@ -222,11 +225,38 @@ export class NagiVaultStack extends Stack {
       useCognitoProvidedValues: true,
     }).node.addDependency(cognitoDomain);
 
+    // ---------- Cognito アプリクライアント（nagi-bastion 用。読み取り専用） ----------
+    // ホストで常駐する nagi-bastion が、AI 用の保管庫を取得するために使う（docs/ai-access.md）。
+    // ログインは人がブラウザで行い、ループバックの待ち受け（http://localhost）でコードを受け取る。
+    const bastionClient = userPool.addClient('BastionClient', {
+      generateSecret: false,
+      authFlows: {},
+      oAuth: {
+        flows: { authorizationCodeGrant: true },
+        scopes: [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL],
+        callbackUrls: [BASTION_CALLBACK_URL],
+        logoutUrls: [BASTION_CALLBACK_URL],
+      },
+      supportedIdentityProviders: [cognito.UserPoolClientIdentityProvider.COGNITO],
+      preventUserExistenceErrors: true,
+      accessTokenValidity: Duration.hours(1),
+      idTokenValidity: Duration.hours(1),
+      refreshTokenValidity: Duration.hours(12),
+    });
+    new cognito.CfnManagedLoginBranding(this, 'BastionManagedLoginBranding', {
+      userPoolId: userPool.userPoolId,
+      clientId: bastionClient.userPoolClientId,
+      useCognitoProvidedValues: true,
+    }).node.addDependency(cognitoDomain);
+    vaultFn.addEnvironment('READ_ONLY_CLIENT_IDS', bastionClient.userPoolClientId);
+
     // ---------- API のルート（JWT オーソライザー） ----------
-    const authorizer = new HttpUserPoolAuthorizer('CognitoAuthorizer', userPool, { userPoolClients: [client] });
+    // 取得は画面と nagi-bastion の両方、アップロード用 URL の発行は画面だけに許す
+    const readAuthorizer = new HttpUserPoolAuthorizer('CognitoReadAuthorizer', userPool, { userPoolClients: [client, bastionClient] });
+    const writeAuthorizer = new HttpUserPoolAuthorizer('CognitoAuthorizer', userPool, { userPoolClients: [client] });
     const integration = new HttpLambdaIntegration('VaultIntegration', vaultFn);
-    httpApi.addRoutes({ path: '/api/vault', methods: [apigw.HttpMethod.GET], integration, authorizer });
-    httpApi.addRoutes({ path: '/api/vault/upload-url', methods: [apigw.HttpMethod.POST], integration, authorizer });
+    httpApi.addRoutes({ path: '/api/vault', methods: [apigw.HttpMethod.GET], integration, authorizer: readAuthorizer });
+    httpApi.addRoutes({ path: '/api/vault/upload-url', methods: [apigw.HttpMethod.POST], integration, authorizer: writeAuthorizer });
 
     // ---------- 画面の配置 ----------
     const webDist = path.join(ROOT, 'web/dist');
@@ -242,6 +272,7 @@ export class NagiVaultStack extends Stack {
           userPoolId: userPool.userPoolId,
           userPoolClientId: client.userPoolClientId,
           cognitoDomain: cognitoHost,
+          bastionClientId: bastionClient.userPoolClientId,
         }),
       ],
       distribution,
@@ -275,6 +306,7 @@ export class NagiVaultStack extends Stack {
     new CfnOutput(this, 'VaultBucketName', { value: vaultBucket.bucketName });
     new CfnOutput(this, 'UserPoolId', { value: userPool.userPoolId });
     new CfnOutput(this, 'UserPoolClientId', { value: client.userPoolClientId });
+    new CfnOutput(this, 'BastionClientId', { value: bastionClient.userPoolClientId });
     new CfnOutput(this, 'CognitoDomain', { value: cognitoHost });
   }
 }

@@ -25,7 +25,7 @@ function fakeStore(existing: Record<string, { etag: string; size: number }> = {}
   return { store, calls };
 }
 
-function event(opts: { method: string; path?: string; sub?: string | undefined; body?: unknown; rawBody?: string; headers?: Record<string, string> }): APIGatewayProxyEventV2WithJWTAuthorizer {
+function event(opts: { method: string; path?: string; sub?: string | undefined; clientId?: string; body?: unknown; rawBody?: string; headers?: Record<string, string> }): APIGatewayProxyEventV2WithJWTAuthorizer {
   const path = opts.path ?? '/api/vault';
   const body = opts.rawBody ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body));
   return {
@@ -38,7 +38,7 @@ function event(opts: { method: string; path?: string; sub?: string | undefined; 
     body,
     requestContext: {
       http: { method: opts.method, path, protocol: 'HTTP/1.1', sourceIp: '0.0.0.0', userAgent: 'test' },
-      authorizer: { principalId: '', integrationLatency: 0, jwt: { claims: opts.sub === undefined ? {} : { sub: opts.sub }, scopes: [] } },
+      authorizer: { principalId: '', integrationLatency: 0, jwt: { claims: { ...(opts.sub === undefined ? {} : { sub: opts.sub }), ...(opts.clientId === undefined ? {} : { client_id: opts.clientId }) }, scopes: [] } },
     },
   } as unknown as APIGatewayProxyEventV2WithJWTAuthorizer;
 }
@@ -185,6 +185,42 @@ describe('その他', () => {
     expect(all).not.toContain('SECRET-TOKEN');
     expect(all).not.toContain('s3.example');
     expect(all).not.toContain('a1');
-    expect(logs.every((l) => Object.keys(l).every((k) => ['level', 'sub', 'method', 'path', 'status', 'bytes', 'ms', 'error'].includes(k)))).toBe(true);
+    expect(logs.every((l) => Object.keys(l).every((k) => ['level', 'sub', 'client', 'method', 'path', 'status', 'bytes', 'ms', 'error'].includes(k)))).toBe(true);
+  });
+});
+
+describe('読み取り専用のアプリクライアント', () => {
+  const BASTION = 'bastionclient123';
+  const WEB = 'webclient456';
+  function setupRO(existing?: Record<string, { etag: string; size: number }>) {
+    const s = fakeStore(existing);
+    const logs: Record<string, unknown>[] = [];
+    return { ...s, logs, handler: createHandler(s.store, (r) => logs.push(r), { readOnlyClientIds: [BASTION] }) };
+  }
+
+  it('保管庫の取得はできる', async () => {
+    const { handler } = setupRO({ [vaultKey(ALICE)]: { etag: '"a1"', size: 10 } });
+    const res = await handler(event({ method: 'GET', sub: ALICE, clientId: BASTION }));
+    expect(res.statusCode).toBe(200);
+  });
+
+  it('アップロード用 URL は出さない（403）', async () => {
+    const { handler, calls } = setupRO();
+    const res = await handler(event({ method: 'POST', path: '/api/vault/upload-url', sub: ALICE, clientId: BASTION, body: { size: 10, ifNoneMatch: '*' } }));
+    expect(res.statusCode).toBe(403);
+    expect(calls.filter((c) => c.startsWith('presignPut'))).toEqual([]);
+  });
+
+  it('ほかのクライアントはアップロード用 URL をもらえる', async () => {
+    const { handler } = setupRO();
+    const res = await handler(event({ method: 'POST', path: '/api/vault/upload-url', sub: ALICE, clientId: WEB, body: { size: 10, ifNoneMatch: '*' } }));
+    expect(res.statusCode).toBe(200);
+  });
+
+  it('ログにクライアント ID を出す。形式が不正なら none にする', async () => {
+    const { handler, logs } = setupRO();
+    await handler(event({ method: 'GET', sub: ALICE, clientId: BASTION }));
+    await handler(event({ method: 'GET', sub: ALICE, clientId: 'bad id"\n' }));
+    expect(logs.map((l) => l['client'])).toEqual([BASTION, 'none']);
   });
 });

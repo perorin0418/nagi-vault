@@ -1,0 +1,33 @@
+# nagi-bastion の rpm（build.sh が @VERSION@・@ARCH@ を埋めて nfpm に渡す。nfpm はファイルの場所の中の環境変数を展開しないため）
+name: nagi-bastion
+arch: @ARCH@
+platform: linux
+version: @VERSION@
+release: 1
+maintainer: perorin0418
+description: |
+  nagi-vault の AI 用の保管庫を、ホスト側でメモリの上だけで復号して持ち、
+  koya の中の AI（nagi-cli・nagi-extension）の求めに応じて値を返す常駐プログラム。
+  実行ファイル（nagi-bastion）と、systemd のユーザーのサービスのユニット。
+homepage: https://github.com/perorin0418/nagi-vault
+license: Proprietary
+section: utils
+contents:
+  - src: dist/nagi-bastion-linux-@GOARCH@
+    dst: /usr/bin/nagi-bastion
+    file_info:
+      mode: 0755
+  - src: packaging/nagi-bastion.service
+    dst: /usr/lib/systemd/user/nagi-bastion.service
+    file_info:
+      mode: 0644
+  - src: README.md
+    dst: /usr/share/doc/nagi-bastion/README.md
+    file_info:
+      mode: 0644
+scripts:
+  postinstall: packaging/postinstall.sh
+  preremove: packaging/preremove.sh
+rpm:
+  group: Applications/System
+  summary: nagi-bastion (AI 用の保管庫の値を返す常駐プログラム)

@@ -21,5 +21,6 @@ AWS のサーバーレス構成で動く、ブラウザ用のパスワード保�
 | `web/` | 画面（Vite + TypeScript）。`npm run dev -w web` で模擬 API を使ってログインなしで動かせる |
 | `api/` | Lambda（保管庫の有無の確認と、署名付き URL の発行）。`npm test` で単体テスト |
 | `infra/` | AWS CDK。`AWS_PROFILE=... NAGI_VAULT_BUDGET_EMAIL=... npm run deploy` |
+| `bastion/` | nagi-bastion（Go）。AI 用の保管庫をホスト側で復号して持ち、koya の中の AI に値を返す常駐プログラム。Linux は systemd のユーザーのサービス、Windows はタスクトレイ（[bastion/README.md](bastion/README.md)、[docs/ai-access.md](docs/ai-access.md)） |
 | `verification/` | Phase 0 などの技術検証スクリプト |
 | `scripts/` | デプロイ後の確認スクリプト |

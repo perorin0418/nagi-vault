@@ -1,0 +1,25 @@
+# nagi-bastion を、ユーザーのサービスとして動かす（rpm で /usr/lib/systemd/user に入る。rpm を使わずに置いたときは、nagi-bastion install-service が ExecStart を置いた場所にして ~/.config/systemd/user に書き出す）。
+#   有効にする: systemctl --user enable --now nagi-bastion
+#   ログアウトしても動かし続けるには: sudo loginctl enable-linger <ユーザー名>
+#   先に config.json と接続用トークン（nagi-bastion token add）を用意しておく（無ければ終了コード 2 で止まり、繰り返さない）
+[Unit]
+Description=nagi-bastion (AI 用の保管庫を復号して持ち、AI に値を返す)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/nagi-bastion run
+Restart=on-failure
+RestartSec=5
+RestartPreventExitStatus=2
+# 復号した値をディスクに書き出さない（コアダンプ・スワップを避ける）
+LimitCORE=0
+MemoryDenyWriteExecute=yes
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

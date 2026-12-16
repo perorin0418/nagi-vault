@@ -1,0 +1,84 @@
+# nagi-bastion（bastion/）のテストとビルド。
+# - main への push と pull request（bastion/ かこのファイルを変えたとき）: テストし、実行ファイルと rpm を作る（Actions の成果物として取れる）
+# - bastion-v で始まるタグ（例: bastion-v0.1.0）の push: 上に加えて、GitHub Releases に公開する
+#   nagi-vault の画面・API と同じリポジトリなので、タグに bastion- を付けて区別する。rpm の版はタグの v の後ろ（0.1.0）になる
+name: bastion
+
+on:
+  push:
+    branches: [main]
+    tags: ["bastion-v*"]
+    paths: ["bastion/**", ".github/workflows/bastion.yml"]
+  pull_request:
+    paths: ["bastion/**", ".github/workflows/bastion.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: bastion
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: bastion/go.mod
+          cache-dependency-path: bastion/go.sum
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; echo "gofmt で整形してください"; exit 1; }
+      - run: go vet ./...
+      - name: go vet（Windows 向け。タスクトレイ版を含む）
+        run: GOOS=windows go vet ./...
+      - run: go test -race ./...
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: bastion/go.mod
+          cache-dependency-path: bastion/go.sum
+      - name: 実行ファイルと rpm を作る
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            export VERSION="${GITHUB_REF_NAME#bastion-}"
+          else
+            export VERSION="dev-${GITHUB_SHA::7}"
+          fi
+          ./build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nagi-bastion
+          path: bastion/dist/
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/bastion-v')
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: nagi-bastion
+          path: dist
+      - name: rpm の版がタグと合っているか
+        run: |
+          want="${GITHUB_REF_NAME#bastion-v}"
+          ls dist/nagi-bastion-"$want"-1.x86_64.rpm dist/nagi-bastion-"$want"-1.aarch64.rpm
+      - name: Releases に公開する
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" --title "nagi-bastion ${GITHUB_REF_NAME#bastion-}" --generate-notes --verify-tag

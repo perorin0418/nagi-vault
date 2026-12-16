@@ -3,6 +3,8 @@ export type AppConfig = {
   userPoolId: string;
   userPoolClientId: string;
   cognitoDomain: string;
+  /** nagi-bastion 用のアプリクライアント ID（画面では使わない） */
+  bastionClientId?: string;
   /** `npm run dev` の模擬 API のときだけ true。本番の config.json には含まれない */
   dev?: boolean;
 };

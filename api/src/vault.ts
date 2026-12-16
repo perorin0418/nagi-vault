@@ -9,6 +9,8 @@
 // - 保存先のキーはトークンの sub クレームからだけ組み立てる。リクエストの値は使わない。
 // - 条件なしの上書きはさせない（条件ヘッダーは署名に含めるので、利用者は外せない）。
 // - リクエスト本文やトークンはログに出さない。
+// - 読み取り専用のアプリクライアント（nagi-bastion 用）には、アップロード用 URL を出さない。
+//   API Gateway のオーソライザーでも外しているが、念のためここでも拒否する（docs/ai-access.md）。
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
 
 /** 保管庫の大きさの上限 */
@@ -43,12 +45,24 @@ function json(statusCode: number, body: Record<string, unknown>, headers: Record
   return { statusCode, headers: { 'cache-control': 'no-store', 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) };
 }
 
-export function createHandler(store: VaultStore, log: Logger = (r) => console.log(JSON.stringify(r))) {
+/** Cognito のアプリクライアント ID（英数字） */
+const CLIENT_ID_PATTERN = /^[0-9A-Za-z]{1,128}$/;
+
+export type HandlerOptions = {
+  /** 読み取りだけを許すアプリクライアントの ID */
+  readOnlyClientIds?: readonly string[];
+};
+
+export function createHandler(store: VaultStore, log: Logger = (r) => console.log(JSON.stringify(r)), options: HandlerOptions = {}) {
+  const readOnly = new Set(options.readOnlyClientIds ?? []);
   return async function handler(event: APIGatewayProxyEventV2WithJWTAuthorizer): Promise<Result> {
     const started = Date.now();
     const method = event.requestContext.http.method;
     const path = event.rawPath;
-    const sub = event.requestContext.authorizer?.jwt?.claims?.['sub'];
+    const claims = event.requestContext.authorizer?.jwt?.claims;
+    const sub = claims?.['sub'];
+    const rawClient = claims?.['client_id'];
+    const client = typeof rawClient === 'string' && CLIENT_ID_PATTERN.test(rawClient) ? rawClient : 'none';
     let result: Result;
     let bytes = 0;
 
@@ -66,6 +80,8 @@ export function createHandler(store: VaultStore, log: Logger = (r) => console.lo
           const downloadUrl = await store.presignGet(key, URL_EXPIRES_SECONDS);
           result = json(200, { etag: obj.etag, size: obj.size, maxBytes: MAX_VAULT_BYTES, downloadUrl });
         }
+      } else if (path === '/api/vault/upload-url' && method === 'POST' && readOnly.has(client)) {
+        result = json(403, { error: 'read-only client' });
       } else if (path === '/api/vault/upload-url' && method === 'POST') {
         const r = await uploadUrl(event, sub, store);
         bytes = r.bytes;
@@ -78,7 +94,7 @@ export function createHandler(store: VaultStore, log: Logger = (r) => console.lo
       result = json(500, { error: 'internal error' });
     }
 
-    log({ level: 'info', sub: typeof sub === 'string' ? sub : 'none', method, path, status: result.statusCode ?? 0, bytes, ms: Date.now() - started });
+    log({ level: 'info', sub: typeof sub === 'string' ? sub : 'none', client, method, path, status: result.statusCode ?? 0, bytes, ms: Date.now() - started });
     return result;
   };
 }

@@ -6,4 +6,7 @@ import { createHandler } from './vault.js';
 const bucket = process.env['VAULT_BUCKET'];
 if (!bucket) throw new Error('VAULT_BUCKET is not set');
 
-export const handler = createHandler(createS3Store(new S3Client({}), bucket));
+// 読み取りだけを許すアプリクライアントの ID（カンマ区切り。nagi-bastion 用）
+const readOnlyClientIds = (process.env['READ_ONLY_CLIENT_IDS'] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+
+export const handler = createHandler(createS3Store(new S3Client({}), bucket), undefined, { readOnlyClientIds });
